@@ -308,6 +308,47 @@ def semua_kursi():
     return [f"{baris}{kolom}" for baris in BARIS_KURSI for kolom in range(1, KOLOM_KURSI + 1)]
 
 
+# =============================================================================
+# PENERAPAN RELASI DAN FUNGSI (MATEMATIKA DISKRIT)
+#
+# Model pada website pemesanan tiket:
+# - Himpunan F berisi film yang tercantum pada DAFTAR_FILM.
+# - Himpunan J berisi jadwal tayang, yang diidentifikasi dengan
+#   (judul film, tanggal, jam tayang). Di program, identitas ini disimpan sebagai
+#   kunci_jadwal dan dipakai untuk memisahkan ketersediaan kursi tiap jadwal.
+# - Himpunan K berisi semua kursi yang dibuat oleh semua_kursi(), misalnya A1
+#   sampai H12.
+# - Relasi R dari pesanan ke kursi adalah pasangan (kode booking, kursi). Satu
+#   pesanan dapat berelasi dengan beberapa kursi, sehingga relasi pesanan-kursi
+#   ini dapat bersifat satu-ke-banyak dan tidak tepat disebut fungsi.
+# - Untuk setiap tiket individual, dibuat fungsi f: T -> K, dengan T sebagai
+#   himpunan kode tiket dan f(kode tiket) = satu nomor kursi. Pada satu pesanan,
+#   pemetaan ini memasangkan setiap tiket dengan tepat satu kursi yang berbeda.
+#
+# Penerapan tersebut dipakai saat transaksi disimpan: program membentuk relasi
+# pesanan-kursi dan pemetaan fungsi tiket-kursi, lalu menyimpannya bersama data
+# pesanan. Dengan demikian, hasilnya mengikuti alur nyata program, bukan sekadar
+# contoh teori yang tidak digunakan.
+# =============================================================================
+def bentuk_fungsi_tiket_ke_kursi(tiket_individu):
+    """Bentuk fungsi kode tiket -> kursi dan pastikan pemetaannya sah.
+
+    Setiap kode tiket harus unik, setiap tiket dipasangkan ke tepat satu kursi,
+    dan kursi yang dituju harus termasuk dalam himpunan kursi auditorium.
+    Karena kursi pilihan berasal dari set, tidak ada dua tiket dalam satu
+    pesanan yang memperoleh kursi yang sama.
+    """
+    pemetaan = {tiket["kode"]: tiket["kursi"] for tiket in tiket_individu}
+    if len(pemetaan) != len(tiket_individu):
+        raise ValueError("Kode tiket harus unik agar pemetaan menjadi fungsi.")
+    kursi_valid = set(semua_kursi())
+    if any(kursi not in kursi_valid for kursi in pemetaan.values()):
+        raise ValueError("Setiap tiket harus dipetakan ke kursi yang tersedia pada denah.")
+    if len(set(pemetaan.values())) != len(pemetaan):
+        raise ValueError("Setiap tiket dalam satu pesanan harus memiliki kursi yang berbeda.")
+    return pemetaan
+
+
 # ---------------------------------------------------------------------------
 # Poster dan logo (dibaca sekali lalu disimpan di cache agar rerun tetap ringan)
 # ---------------------------------------------------------------------------
@@ -735,20 +776,35 @@ def simpan_pesanan(film, nama, tanggal_tayang, pilihan_jam, kunci_jadwal, kursi_
         st.error("Kursi berikut sudah tidak tersedia. Silakan pilih kursi lain: " + ", ".join(sorted(bentrok)))
         return False
 
-    sudah_dipesan_sekarang.update(kursi_dipilih)
-    tiket_individu = [
-        {"kursi": kursi, "kode": f"TIX-{uuid4().hex[:8].upper()}", "harga": harga}
-        for kursi in kursi_dipilih
+    kode_booking = f"BOOK-{uuid4().hex[:8].upper()}"
+    # Relasi R ⊆ Pesanan × Kursi: satu booking terhubung dengan setiap kursi
+    # yang dipilih. Relasi ini menjadi dasar pembuatan tiket individual.
+    relasi_pesanan_kursi = [
+        {"kode_booking": kode_booking, "kursi": kursi}
+        for kursi in sorted(kursi_dipilih)
     ]
+    tiket_individu = [
+        {
+            "kursi": pasangan["kursi"],
+            "kode": f"TIX-{uuid4().hex[:8].upper()}",
+            "harga": harga,
+        }
+        for pasangan in relasi_pesanan_kursi
+    ]
+    # Fungsi f: kode tiket -> satu kursi; disimpan sebagai data eksplisit.
+    fungsi_tiket_ke_kursi = bentuk_fungsi_tiket_ke_kursi(tiket_individu)
+    sudah_dipesan_sekarang.update(kursi_dipilih)
     pesanan = {
         "nama": nama.strip().title(),
-        "kode_booking": f"BOOK-{uuid4().hex[:8].upper()}",
+        "kode_booking": kode_booking,
         "film": film["judul"],
         "tanggal": tanggal_tayang.strftime("%d/%m/%Y"),
         "jam": f"{pilihan_jam}-{waktu_selesai(pilihan_jam, film['durasi_menit'])}",
         "studio": film["studio"],
         "kursi": kursi_dipilih,
+        "relasi_pesanan_kursi": relasi_pesanan_kursi,
         "tiket_individu": tiket_individu,
+        "fungsi_tiket_ke_kursi": fungsi_tiket_ke_kursi,
         "harga": harga,
         "total": total,
         "pembayaran": metode_bayar,
